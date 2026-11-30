@@ -595,7 +595,7 @@ ALA.Map = function (id, options) {
             style: function (geoJSON) {
                 let style = geoJSON.properties && geoJSON.properties.style || layerOptions.style || options.style;
                 if (ALA.MapUtils.validateGeoJSON(geoJSON))
-                    return style;
+                    return typeof style === "function" ? style(geoJSON) : style;
                 else
                     return options.invalidStyle;
             }
@@ -1651,8 +1651,8 @@ ALA.Map = function (id, options) {
     }
 
     self.showLayer = function (layer, style) {
-        var geoJSON = layer.toGeoJSON();
-        if (!ALA.MapUtils.validateGeoJSON(geoJSON))
+        var geoJSON = typeof layer.toGeoJSON === "function" ? layer.toGeoJSON() : null;
+        if (geoJSON && !ALA.MapUtils.validateGeoJSON(geoJSON))
             style = Object.assign({}, options.invalidStyle);
         else
             style = style || VISIBLE_LAYER;
