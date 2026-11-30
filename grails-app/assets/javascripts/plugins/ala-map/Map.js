@@ -111,6 +111,7 @@ ALA.MapConstants = {
  *  <li><code>minMapHeight</code> The height of map will not go below this value. It is only active when trackWindowHeight is true. Default: 250. </li>
  *  <li><code>tooltipOptions</code> Options passed while creating Leaflet tooltip. Tooltip is created only if GeoJSON has a property by name tooltipContent. </li>
  *  <li><code>assignNameEnabled</code> If true, the map will assign a name to the drawn shapes. Default: true</li>
+ *  <li><code>invalidStyle</code> styling of shape when a geometry is found to be invalid. Default: { color: '#f00', fillOpacity: 0.2, weight: 3 }</li>
  * </ul>
  *
  * @class
