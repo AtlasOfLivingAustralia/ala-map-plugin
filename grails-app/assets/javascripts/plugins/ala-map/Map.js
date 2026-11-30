@@ -2105,16 +2105,45 @@ ALA.Map = function (id, options) {
         });
 
         mapImpl.on("pm:cut", function (event) {
-            drawnItems.removeLayer(event.originalLayer);
+            // remove original layer from both map and drawItem feature layer
+            self.removeLayer(event.originalLayer);
+            mapImpl.removeLayer(event.originalLayer);
+            // get current layer style
+            var originalStyle = event.originalLayer.options.style;
             if (event.layer instanceof L.LayerGroup) {
                 event.layer.eachLayer(function (layer) {
+                    // ignore style if it is a function and use the function provided when map was initialised
+                    let options = typeof originalStyle == "function" ? null : {style: Object.assign({}, originalStyle)};
                     copyPropertiesFromSourceToDestination(event.originalLayer, layer);
-                    addLayer(layer, true);
+                    if (layer.toGeoJSON) {
+                        // remove the cut layer added by geoman
+                        self.removeLayer(layer);
+                        mapImpl.removeLayer(layer);
+                        // get GeoJSON and repair invalid shapes
+                        let geoJSON = layer.toGeoJSON();
+                        geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
+                        self.setGeoJSON(geoJSON, options);
+                    }
+                    else
+                        addLayer(layer, true);
                 });
             }
             else {
-                copyPropertiesFromSourceToDestination(event.originalLayer, event.layer);
-                addLayer(event.layer, true);
+                // ignore style if it is a function and use the function provided when map was initialised
+                let options = typeof originalStyle == "function" ? null : {style: Object.assign({}, originalStyle)};
+                let layer = event.layer;
+                copyPropertiesFromSourceToDestination(event.originalLayer, layer);
+                if (layer.toGeoJSON) {
+                    // remove the cut layer added by geoman
+                    self.removeLayer(layer);
+                    mapImpl.removeLayer(layer);
+                    // get GeoJSON and repair invalid shapes
+                    let geoJSON = layer.toGeoJSON();
+                    geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
+                    self.setGeoJSON(geoJSON, options);
+                }
+                else
+                    addLayer(layer, true);
             }
         });
 
