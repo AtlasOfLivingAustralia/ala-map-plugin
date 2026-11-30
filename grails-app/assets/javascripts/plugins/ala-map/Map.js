@@ -315,6 +315,11 @@ ALA.Map = function (id, options) {
         flattenMultiGeometries: false,
         style: DEFAULT_SHAPE_OPTIONS,
         allowSelfIntersection: false,
+        invalidStyle: {
+            color: '#f00',
+            fillOpacity: 0.2,
+            weight: 3
+        },
         validateImportedShapes: null,
         addAllFeaturesFromFile: true,
         tooltipOptions: DEFAULT_TOOLTIP_OPTIONS,
@@ -586,7 +591,13 @@ ALA.Map = function (id, options) {
             onEachFeature: function (feature, layer) {
                 onEachFeatureWithWMSLayerSupport(feature, layer, layerOptions);
             },
-            style: options.style
+            style: function (geoJSON) {
+                let style = geoJSON.properties && geoJSON.properties.style || layerOptions.style || options.style;
+                if (ALA.MapUtils.validateGeoJSON(geoJSON))
+                    return style;
+                else
+                    return options.invalidStyle;
+            }
         });
 
 
@@ -1639,7 +1650,11 @@ ALA.Map = function (id, options) {
     }
 
     self.showLayer = function (layer, style) {
-        style = style || VISIBLE_LAYER;
+        var geoJSON = layer.toGeoJSON();
+        if (!ALA.MapUtils.validateGeoJSON(geoJSON))
+            style = Object.assign({}, options.invalidStyle);
+        else
+            style = style || VISIBLE_LAYER;
         if (layer.setStyle) {
             layer.setStyle(style);
         } else if (layer.setOpacity) {
@@ -1659,8 +1674,10 @@ ALA.Map = function (id, options) {
      */
     self.addRepairGeometryControl = function () {
         if (!repairGeometryControlInitialised) {
-            self.addButton("<span class='ala-map-repair-geometry fa fa-magic' style='padding-top: 5px' title='Repair invalid geometry'></span>", self.repairGeometry, "topleft");
-            repairGeometryControlInitialised = true;
+            if (!ALA.MapUtils.validateGeoJSON(self.getGeoJSON())) {
+                self.addButton("<span class='ala-map-repair-geometry fa fa-magic' style='padding-top: 5px' title='Repair invalid geometry'></span>", self.repairGeometry, "topleft");
+                repairGeometryControlInitialised = true;
+            }
         }
     }
 
@@ -1751,7 +1768,7 @@ ALA.Map = function (id, options) {
         }
 
         if (options.repairGeometry) {
-            self.addRepairGeometryControl();
+            self.subscribe(self.addRepairGeometryControl);
         }
 
         if(options.trackWindowHeight) {
@@ -3090,9 +3107,6 @@ ALA.Map = function (id, options) {
             drawnItems.addLayer(placeholder);
         }
 
-        if (layerOptions.style && layer.setStyle) {
-            layer.setStyle(layerOptions.style);
-        }
     }
 
     function clearMarkers() {
