@@ -469,13 +469,16 @@ describe("ALA.Map geometry utility tests", function () {
         var map = createMap();
 
         var styleLayer = {
+            toGeoJSON: jasmine.createSpy("toGeoJSON").and.returnValue({type:"Point", coordinates: [0, 0] }),
             setStyle: jasmine.createSpy("setStyle"),
             bringToFront: jasmine.createSpy("bringToFront")
         };
         var opacityLayer = {
+            toGeoJSON: jasmine.createSpy("toGeoJSON").and.returnValue({type:"Point", coordinates: [0, 0] }),
             setOpacity: jasmine.createSpy("setOpacity")
         };
         var optionOnlyLayer = {
+            toGeoJSON: jasmine.createSpy("toGeoJSON").and.returnValue({type:"Point", coordinates: [0, 0] }),
             options: {opacity: 0.5, weight: 4}
         };
 
