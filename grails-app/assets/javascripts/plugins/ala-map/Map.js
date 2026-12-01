@@ -2398,6 +2398,11 @@ ALA.Map = function (id, options) {
      */
     function onEachFeatureWithWMSLayerSupport(feature, layer, layerOptions) {
         var wmsOptions = {};
+        // copy properties object to prevent sharing between features in a collection
+        if (feature.properties) {
+            feature.properties = Object.assign({}, feature.properties);
+        }
+
         Object.assign(wmsOptions, layerOptions.wmsOptions);
         updateFeatureProperties(feature, layer);
         self.assignFeatureId(layer, feature);
