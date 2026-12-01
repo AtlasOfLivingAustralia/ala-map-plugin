@@ -2113,7 +2113,7 @@ ALA.Map = function (id, options) {
             if (event.layer instanceof L.LayerGroup) {
                 event.layer.eachLayer(function (layer) {
                     // ignore style if it is a function and use the function provided when map was initialised
-                    let options = typeof originalStyle == "function" ? null : {style: Object.assign({}, originalStyle)};
+                    let options = typeof originalStyle == "function" ? null : {style: originalStyle ? Object.assign({}, originalStyle) : null};
                     copyPropertiesFromSourceToDestination(event.originalLayer, layer);
                     if (layer.toGeoJSON) {
                         // remove the cut layer added by geoman
@@ -2130,7 +2130,7 @@ ALA.Map = function (id, options) {
             }
             else {
                 // ignore style if it is a function and use the function provided when map was initialised
-                let options = typeof originalStyle == "function" ? null : {style: Object.assign({}, originalStyle)};
+                let options = typeof originalStyle == "function" ? null : {style: originalStyle ? Object.assign({}, originalStyle) : null};
                 let layer = event.layer;
                 copyPropertiesFromSourceToDestination(event.originalLayer, layer);
                 if (layer.toGeoJSON) {
