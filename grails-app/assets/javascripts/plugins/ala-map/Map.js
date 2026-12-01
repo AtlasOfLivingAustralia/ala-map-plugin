@@ -592,12 +592,8 @@ ALA.Map = function (id, options) {
             onEachFeature: function (feature, layer) {
                 onEachFeatureWithWMSLayerSupport(feature, layer, layerOptions);
             },
-            style: function (geoJSON) {
-                let style = geoJSON.properties && geoJSON.properties.style || layerOptions.style || options.style;
-                if (ALA.MapUtils.validateGeoJSON(geoJSON))
-                    return typeof style === "function" ? style(geoJSON) : style;
-                else
-                    return options.invalidStyle;
+            style: function(geoJSON) {
+                return getStyleForGeoJSON(geoJSON, layerOptions);
             }
         });
 
@@ -1685,6 +1681,15 @@ ALA.Map = function (id, options) {
     // ----------------------
     // Private functions
     // ----------------------
+    function getStyleForGeoJSON(geoJSON, layerOptions) {
+        layerOptions = layerOptions || {};
+        let style = geoJSON.properties && geoJSON.properties.style || layerOptions.style || options.style;
+        if (ALA.MapUtils.validateGeoJSON(geoJSON))
+            return typeof style === "function" ? style(geoJSON) : style;
+        else
+            return options.invalidStyle;
+    }
+
     function increaseOrDecreaseIconSize (layer, factor) {
         var icon = layer.getIcon(),
             newIcon, options;
@@ -2071,6 +2076,13 @@ ALA.Map = function (id, options) {
                 addMarker(layer, true);
             } else {
                 addLayer(layer, true);
+            }
+
+            // set styling based on the shape being valid or invalid
+            if (layer.toGeoJSON && layer.setStyle) {
+                let geoJSON = layer.toGeoJSON();
+                let style = getStyleForGeoJSON(geoJSON);
+                layer.setStyle(style);
             }
 
             mapImpl.fire("ala-map:create", {shape: layerType, layer: layer});
