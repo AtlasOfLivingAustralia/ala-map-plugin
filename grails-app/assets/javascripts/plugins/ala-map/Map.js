@@ -112,6 +112,9 @@ ALA.MapConstants = {
  *  <li><code>tooltipOptions</code> Options passed while creating Leaflet tooltip. Tooltip is created only if GeoJSON has a property by name tooltipContent. </li>
  *  <li><code>assignNameEnabled</code> If true, the map will assign a name to the drawn shapes. Default: true</li>
  *  <li><code>invalidStyle</code> styling of shape when a geometry is found to be invalid. Default: { color: '#f00', fillOpacity: 0.2, weight: 3 }</li>
+ *  <li><code>fadeAnimation</code> Whether to animate fading. Default: false</li>
+ *  <li><code>zoomAnimation</code> Whether to animate zooming. Default: false</li>
+ *  <li><code>markerZoomAnimation</code> Whether to animate marker zooming. Default: false</li>
  * </ul>
  *
  * @class
@@ -279,6 +282,9 @@ ALA.Map = function (id, options) {
         fullscreenControlOptions: {
             position: 'topleft'
         },
+        fadeAnimation: ANIMATE,
+        zoomAnimation: ANIMATE,
+        markerZoomAnimation: ANIMATE,
         drawControl: true,
         singleDraw: true,
         singleMarker: true,
