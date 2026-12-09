@@ -81,6 +81,7 @@ ALA.MapConstants = {
  *  <li><code>markerOrShapeNotBoth</code> whether to allow users to draw both markers and regions/shapes at the same time. Default: true</li>
  *  <li><code>showFitBoundsToggle</code> whether to include a button to toggle between the initial map zoom and the bounds of the data. Default: false</li>
  *  <li><code>useMyLocation</code> whether to include a "Use My Location" button to place a marker on the map at the user's location. Default: true</li>
+ *  <li><code>repairGeometry</code> adds a control that will attempt to repair invalid geometries. Default: false</li>
  *  <li><code>addGeometryFromLocalFile</code> add a shape from a file. Accepted formats are shapefile, geojson, kml, gpx.  Default: false</li>
  *  <li><code>simplifyImportedShapes</code> True to simplify shapes imported from files. Only relevant if addGeometryFromLocalFile = true. Default: false</li>
  *  <li><code>simplifyOptions</code> Options to pass to the turf's simplify method. Only relevant if addGeometryFromLocalFile = true and simplifyImportedShapes = true. Default: {tolerance: 0.001, highQuality: true, mutate: true}</li>
@@ -110,6 +111,10 @@ ALA.MapConstants = {
  *  <li><code>minMapHeight</code> The height of map will not go below this value. It is only active when trackWindowHeight is true. Default: 250. </li>
  *  <li><code>tooltipOptions</code> Options passed while creating Leaflet tooltip. Tooltip is created only if GeoJSON has a property by name tooltipContent. </li>
  *  <li><code>assignNameEnabled</code> If true, the map will assign a name to the drawn shapes. Default: true</li>
+ *  <li><code>invalidStyle</code> styling of shape when a geometry is found to be invalid. Default: { color: '#f00', fillOpacity: 0.2, weight: 3 }</li>
+ *  <li><code>fadeAnimation</code> Whether to animate fading. Default: false</li>
+ *  <li><code>zoomAnimation</code> Whether to animate zooming. Default: false</li>
+ *  <li><code>markerZoomAnimation</code> Whether to animate marker zooming. Default: false</li>
  * </ul>
  *
  * @class
@@ -277,6 +282,9 @@ ALA.Map = function (id, options) {
         fullscreenControlOptions: {
             position: 'topleft'
         },
+        fadeAnimation: ANIMATE,
+        zoomAnimation: ANIMATE,
+        markerZoomAnimation: ANIMATE,
         drawControl: true,
         singleDraw: true,
         singleMarker: true,
@@ -303,6 +311,7 @@ ALA.Map = function (id, options) {
         wakeTime: 750,
         sleepNote: false,
         hoverToWake: true,
+        repairGeometry: false,
         trackWindowHeight: false,
         minMapHeight: 250,
         autoZIndex: true,
@@ -313,6 +322,11 @@ ALA.Map = function (id, options) {
         flattenMultiGeometries: false,
         style: DEFAULT_SHAPE_OPTIONS,
         allowSelfIntersection: false,
+        invalidStyle: {
+            color: '#f00',
+            fillOpacity: 0.2,
+            weight: 3
+        },
         validateImportedShapes: null,
         addAllFeaturesFromFile: true,
         tooltipOptions: DEFAULT_TOOLTIP_OPTIONS,
@@ -370,6 +384,7 @@ ALA.Map = function (id, options) {
     var fitToBoundsToggle = options.zoomToObject;
     var layerControl = null;
     var layerCreatedByGeoJSON = null;
+    var repairGeometryControlInitialised = false;
 
     /* Keep track of all available overlay layers. */
     var overlayLayersAvailable = [];
@@ -497,6 +512,14 @@ ALA.Map = function (id, options) {
     }
 
     /**
+     * Get the properties that will be removed from the GeoJSON when clearProperties is called.
+     * @returns {string[]}
+     */
+    self.getPropertiesToRemove = function (){
+        return PROPERTIES_TO_REMOVE
+    }
+
+    /**
      * Retrieves the standard GeoJSON representation of all features that have been drawn on the map.
      *
      * Note that Circle objects are not supported by GeoJSON. Therefore, they are represented as Points in the resulting
@@ -509,7 +532,7 @@ ALA.Map = function (id, options) {
      * @return {GeoJSON} Standard GeoJSON representation of the map's drawn features
      */
     self.getGeoJSON = function (precision) {
-        precision = precision || 8;
+        precision = typeof precision === "undefined" ? 8 : precision;
         return drawnItems.toGeoJSON(precision);
     };
 
@@ -575,7 +598,9 @@ ALA.Map = function (id, options) {
             onEachFeature: function (feature, layer) {
                 onEachFeatureWithWMSLayerSupport(feature, layer, layerOptions);
             },
-            style: options.style
+            style: function(geoJSON) {
+                return getStyleForGeoJSON(geoJSON, layerOptions);
+            }
         });
 
 
@@ -592,18 +617,20 @@ ALA.Map = function (id, options) {
      * Remove the properties that are used internally by the map such as featureId, tempSiteId and siteId. This is useful
      * when reusing GeoJSON for another purpose.
      * @param geoJSON
+     * @param propertiesToRemove {Array} Optional. The list of properties to remove. If not provided, the default list will be used.
      */
-    self.clearProperties = function (geoJSON) {
+    self.clearProperties = function (geoJSON, propertiesToRemove) {
+        propertiesToRemove = propertiesToRemove || PROPERTIES_TO_REMOVE;
         switch (geoJSON.type) {
             case "FeatureCollection":
                 geoJSON.features.forEach(function (feature) {
-                    self.clearProperties(feature);
+                    self.clearProperties(feature, propertiesToRemove);
                 });
                 break;
         }
 
         if (geoJSON.properties) {
-            PROPERTIES_TO_REMOVE.forEach(function (property) {
+            propertiesToRemove.forEach(function (property) {
                 delete geoJSON.properties[property];
             });
         }
@@ -910,6 +937,27 @@ ALA.Map = function (id, options) {
             alert("Location lookup failed for the following reason - " + event.message);
             self.finishLoading();
         });
+    };
+
+    /**
+     * Repairs invalid geometry on the map.
+     */
+    self.repairGeometry = function () {
+        try {
+            var geoJSON = self.getGeoJSON(8),
+                repairedGeoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
+
+            if (ALA.MapUtils.validateGeoJSON(repairedGeoJSON)) {
+                self.clearLayers()
+                self.setGeoJSON(repairedGeoJSON);
+                self.fitBounds();
+            }
+            else
+                alert("Attempt to repair geometry failed. Please use external GIS software to fix it.");
+        }
+        catch (e) {
+            alert("Failed to repair geometry - " + e.message + ". Please use external GIS software to fix it.");
+        }
     };
 
     /**
@@ -1454,7 +1502,7 @@ ALA.Map = function (id, options) {
             increaseOrDecreaseIconSize(layer, 1);
         }
         else if (layer.setOpacity) {
-            if (layer._originalOptions && layer._originalOptions.opacity) {
+            if (layer._originalOptions && typeof layer._originalOptions.opacity !== "undefined") {
                 layer.setOpacity(layer._originalOptions.opacity);
             }
         }
@@ -1605,7 +1653,11 @@ ALA.Map = function (id, options) {
     }
 
     self.showLayer = function (layer, style) {
-        style = style || VISIBLE_LAYER;
+        var geoJSON = typeof layer.toGeoJSON === "function" ? layer.toGeoJSON() : null;
+        if (geoJSON && !ALA.MapUtils.validateGeoJSON(geoJSON))
+            style = Object.assign({}, options.invalidStyle);
+        else
+            style = style || VISIBLE_LAYER;
         if (layer.setStyle) {
             layer.setStyle(style);
         } else if (layer.setOpacity) {
@@ -1620,9 +1672,30 @@ ALA.Map = function (id, options) {
         }
     }
 
+    /**
+     * Add a control that will fix invalid geometries currently displayed.
+     */
+    self.addRepairGeometryControl = function () {
+        if (!repairGeometryControlInitialised) {
+            if (!ALA.MapUtils.validateGeoJSON(self.getGeoJSON())) {
+                self.addButton("<span class='ala-map-repair-geometry fa fa-magic' style='padding-top: 5px' title='Repair invalid geometry'></span>", self.repairGeometry, "topleft");
+                repairGeometryControlInitialised = true;
+            }
+        }
+    }
+
     // ----------------------
     // Private functions
     // ----------------------
+    function getStyleForGeoJSON(geoJSON, layerOptions) {
+        layerOptions = layerOptions || {};
+        let style = geoJSON.properties && geoJSON.properties.style || layerOptions.style || options.style;
+        if (ALA.MapUtils.validateGeoJSON(geoJSON))
+            return typeof style === "function" ? style(geoJSON) : style;
+        else
+            return options.invalidStyle;
+    }
+
     function increaseOrDecreaseIconSize (layer, factor) {
         var icon = layer.getIcon(),
             newIcon, options;
@@ -1706,6 +1779,10 @@ ALA.Map = function (id, options) {
             addKnownShapeControl(options.knownShapesOptions);
         }
 
+        if (options.repairGeometry) {
+            self.subscribe(self.addRepairGeometryControl);
+        }
+
         if(options.trackWindowHeight) {
             addWindowResizeListener();
             adjustMapContainerHeight();
@@ -1717,6 +1794,22 @@ ALA.Map = function (id, options) {
 
         if (options.addGeometryFromLocalFile) {
             addFileInputControl(options);
+        }
+
+        // fix for Google Mutant not refreshing the tiles when the map is first loaded. This is a workaround for a bug in Google Mutant.
+        if (typeof L.GridLayer.GoogleMutant === "function" && options.baseLayer instanceof L.GridLayer.GoogleMutant) {
+            let refreshMapInterval = setInterval(() => {
+                console.log("[ALA-Map] attempting to refresh Google Mutant map tiles.");
+                let clearIntervalFlag = false;
+                if (options.baseLayer._mutant) {
+                    options.baseLayer._checkZoomLevels && options.baseLayer._checkZoomLevels();
+                    clearIntervalFlag = true;
+                }
+
+                if (clearIntervalFlag) {
+                    clearInterval(refreshMapInterval);
+                }
+            }, 500);
         }
 
         // If the map container is not visible, add a listener to trigger a redraw once it becomes visible.
@@ -1991,6 +2084,13 @@ ALA.Map = function (id, options) {
                 addLayer(layer, true);
             }
 
+            // set styling based on the shape being valid or invalid
+            if (layer.toGeoJSON && layer.setStyle) {
+                let geoJSON = layer.toGeoJSON();
+                let style = getStyleForGeoJSON(geoJSON);
+                layer.setStyle(style);
+            }
+
             mapImpl.fire("ala-map:create", {shape: layerType, layer: layer});
         }
 
@@ -2023,16 +2123,45 @@ ALA.Map = function (id, options) {
         });
 
         mapImpl.on("pm:cut", function (event) {
-            drawnItems.removeLayer(event.originalLayer);
+            // remove original layer from both map and drawItem feature layer
+            self.removeLayer(event.originalLayer);
+            mapImpl.removeLayer(event.originalLayer);
+            // get current layer style
+            var originalStyle = event.originalLayer.options.style;
             if (event.layer instanceof L.LayerGroup) {
                 event.layer.eachLayer(function (layer) {
+                    // ignore style if it is a function and use the function provided when map was initialised
+                    let options = typeof originalStyle == "function" ? null : {style: originalStyle ? Object.assign({}, originalStyle) : null};
                     copyPropertiesFromSourceToDestination(event.originalLayer, layer);
-                    addLayer(layer, true);
+                    if (layer.toGeoJSON) {
+                        // remove the cut layer added by geoman
+                        self.removeLayer(layer);
+                        mapImpl.removeLayer(layer);
+                        // get GeoJSON and repair invalid shapes
+                        let geoJSON = layer.toGeoJSON();
+                        geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
+                        self.setGeoJSON(geoJSON, options);
+                    }
+                    else
+                        addLayer(layer, true);
                 });
             }
             else {
-                copyPropertiesFromSourceToDestination(event.originalLayer, event.layer);
-                addLayer(event.layer, true);
+                // ignore style if it is a function and use the function provided when map was initialised
+                let options = typeof originalStyle == "function" ? null : {style: originalStyle ? Object.assign({}, originalStyle) : null};
+                let layer = event.layer;
+                copyPropertiesFromSourceToDestination(event.originalLayer, layer);
+                if (layer.toGeoJSON) {
+                    // remove the cut layer added by geoman
+                    self.removeLayer(layer);
+                    mapImpl.removeLayer(layer);
+                    // get GeoJSON and repair invalid shapes
+                    let geoJSON = layer.toGeoJSON();
+                    geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
+                    self.setGeoJSON(geoJSON, options);
+                }
+                else
+                    addLayer(layer, true);
             }
         });
 
@@ -2046,6 +2175,7 @@ ALA.Map = function (id, options) {
             destinationLayer.feature = destinationLayer.feature || {};
             destinationLayer.feature.properties = destinationLayer.feature.properties || {};
             destinationLayer.feature.properties = Object.assign({}, sourceLayer.feature.properties, destinationLayer.feature.properties);
+            self.clearProperties(destinationLayer.feature, PROPERTIES_TO_REMOVE.concat(["name"]));
         }
 
         return destinationLayer;
@@ -2274,6 +2404,11 @@ ALA.Map = function (id, options) {
      */
     function onEachFeatureWithWMSLayerSupport(feature, layer, layerOptions) {
         var wmsOptions = {};
+        // copy properties object to prevent sharing between features in a collection
+        if (feature.properties) {
+            feature.properties = Object.assign({}, feature.properties);
+        }
+
         Object.assign(wmsOptions, layerOptions.wmsOptions);
         updateFeatureProperties(feature, layer);
         self.assignFeatureId(layer, feature);
@@ -2297,13 +2432,21 @@ ALA.Map = function (id, options) {
                 wmsOptions.opacity = 1.0
             }
             layer = createWmsLayer(feature.properties.pid, wmsOptions);
-            mapImpl.on("click", function (e) {
+            var removeWmsLayerOnClick = function (e) {
                 if (mapImpl.pm && mapImpl.pm.globalRemovalModeEnabled && mapImpl.pm.globalRemovalModeEnabled()) {
                     var bounds = layer.getBounds();
                     if (bounds && bounds.contains(e.latlng)) {
                         self.removeLayer(layer);
                     }
                 }
+            };
+
+            layer.on("add", function () {
+                mapImpl.on("click", removeWmsLayerOnClick);
+            });
+
+            layer.on("remove", function () {
+                mapImpl.off("click", removeWmsLayerOnClick);
             });
         }
 
@@ -2507,7 +2650,7 @@ ALA.Map = function (id, options) {
                     if (options.simplifyImportedShapes) {
                         ALA.MapUtils.checkTurfAvailability();
                         var config = _.defaults(options.simplifyOptions || {}, DEFAULT_SIMPLIFICATION_OPTIONS);
-                        geoJSON = turf.simplify(geoJSON, config);
+                        geoJSON = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, config.tolerance);
                     }
 
                     if (options.flattenMultiGeometries) {
@@ -3017,9 +3160,6 @@ ALA.Map = function (id, options) {
             drawnItems.addLayer(placeholder);
         }
 
-        if (layerOptions.style && layer.setStyle) {
-            layer.setStyle(layerOptions.style);
-        }
     }
 
     function clearMarkers() {
@@ -3417,14 +3557,33 @@ ALA.MapUtils = {
             return false;
         }
     },
+    /**
+     * Returns true if GeoJSON is self-intersecting. It uses Turf's kinks method.
+     * @param geoJSON
+     * @returns {boolean}
+     */
     isSelfIntersecting: function (geoJSON) {
-        var selfIntersects = false;
-        L.geoJSON(geoJSON).eachLayer(function (layer) {
-            if (layer.pm && layer.pm.hasSelfIntersection)
-                selfIntersects = selfIntersects || layer.pm.hasSelfIntersection();
-        });
-
-        return selfIntersects;
+        ALA.MapUtils.checkTurfAvailability()
+        switch (geoJSON.type) {
+            case "FeatureCollection":
+                return geoJSON.features.some(function (feature) {
+                    return ALA.MapUtils.isSelfIntersecting(feature);
+                });
+                break;
+            case "GeometryCollection":
+                return geoJSON.geometries.some(function (geometry){
+                    return ALA.MapUtils.isSelfIntersecting(geometry);
+                });
+            default:
+                try {
+                    var selfIntersection = turf.kinks(geoJSON);
+                    return selfIntersection.features.length > 0;
+                }
+                catch (e) {
+                    console.warn("[ALA-Map] Error checking self-intersection: " + e.message);
+                    return false;
+                }
+        }
     },
     repairGeometry: function (feature, features) {
         if (ALA.MapUtils.validateGeoJSON(feature)) {
@@ -3545,5 +3704,36 @@ ALA.MapUtils = {
             default:
                 return feature;
         }
+    },
+    /**
+     * Simplifies a GeoJSON object to a valid GeoJSON within the specified tolerance and max number of attempts.
+     * If the number of coordinates is below a threshold, then the GeoJSON is not simplified.
+     * @param geoJSON
+     * @param tolerance default 0.0001
+     * @param maxAttempts default 7
+     * @param stepSize default 2
+     * @param maxPoints default 200
+     * @returns {*}
+     */
+    simplifyToValidGeoJSON: function (geoJSON, tolerance, maxAttempts, stepSize, maxPoints) {
+        ALA.MapUtils.checkTurfAvailability()
+        var attempts = 0,
+            simplified = geoJSON;
+        tolerance = tolerance || 0.0001;
+        stepSize = stepSize || 2;
+        maxAttempts = maxAttempts || 7;
+        maxPoints = maxPoints || 200;
+        if (turf.coordAll(geoJSON).length <= maxPoints)
+            return geoJSON;
+
+        while (attempts <= maxAttempts) {
+            simplified = turf.simplify(geoJSON, {tolerance: tolerance, highQuality: true});
+            if (ALA.MapUtils.validateGeoJSON(simplified))
+                 return simplified;
+            tolerance = tolerance / stepSize;
+            attempts++;
+        }
+
+        return geoJSON;
     }
 };
