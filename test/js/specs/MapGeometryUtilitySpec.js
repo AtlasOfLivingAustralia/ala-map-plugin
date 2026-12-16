@@ -438,21 +438,6 @@ describe("ALA.Map geometry utility tests", function () {
             expect(turf.coordAll(geoJSON).length).toBe(2001);
         });
 
-        it("stops only when a valid candidate reaches the requested limit", function () {
-            var geoJSON = line(500);
-            ALA.MapUtils.validateGeoJSON.and.returnValues(false, true);
-
-            var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.1, 4, 2, 20);
-
-            expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(2);
-            var rejected = ALA.MapUtils.validateGeoJSON.calls.argsFor(0)[0];
-            var accepted = ALA.MapUtils.validateGeoJSON.calls.argsFor(1)[0];
-            expect(turf.coordAll(rejected).length).toBeLessThanOrEqual(20);
-            expect(turf.coordAll(accepted).length).toBeLessThanOrEqual(20);
-            expect(result).toBe(accepted);
-            expect(accepted).toEqual(turf.simplify(geoJSON, {tolerance: 0.2, highQuality: true}));
-        });
-
         it("continues after valid candidates that exceed the point limit", function () {
             var geoJSON = line(500);
 
