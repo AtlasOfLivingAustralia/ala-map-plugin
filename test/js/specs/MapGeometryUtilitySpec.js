@@ -408,61 +408,113 @@ describe("ALA.Map geometry utility tests", function () {
         expect(result).toBe(false);
     });
 
-    it("returns original geojson when coordinate count is at or below max points", function () {
-        var geoJSON = {
-            type: "Feature",
-            properties: {},
-            geometry: {type: "LineString", coordinates: [[0, 0], [1, 1]]}
-        };
-
-        spyOn(ALA.MapUtils, "validateGeoJSON");
-
-        var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.4, 3, 2, 2);
-
-        expect(result).toBe(geoJSON);
-        expect(ALA.MapUtils.validateGeoJSON).not.toHaveBeenCalled();
-    });
-
-    it("stops simplifying once validation succeeds", function () {
-        var coordinates = [];
-        for (var i = 0; i < 500; i++) {
-            coordinates.push([i * 0.001, Math.sin(i * 0.01)]);
+    describe("simplifyToValidGeoJSON", function () {
+        function line(pointCount) {
+            var coordinates = [];
+            for (var i = 0; i < pointCount; i++) {
+                coordinates.push([i * 0.01, Math.sin(i * 0.1)]);
+            }
+            return {type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: coordinates}};
         }
 
-        var geoJSON = {
-            type: "Feature",
-            properties: {},
-            geometry: {type: "LineString", coordinates: coordinates}
-        };
-
-        spyOn(ALA.MapUtils, "validateGeoJSON").and.callFake(function () {
-            return ALA.MapUtils.validateGeoJSON.calls.count() >= 2;
+        beforeEach(function () {
+            spyOn(ALA.MapUtils, "validateGeoJSON").and.returnValue(true);
         });
 
-        var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.01, 4, 2, 200);
+        it("leaves a collection at the default 2000-point limit unchanged", function () {
+            var geoJSON = {type: "FeatureCollection", features: [line(1000), line(1000)]};
 
-        expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(2);
-        expect(turf.coordAll(result).length).toBeLessThanOrEqual(turf.coordAll(geoJSON).length);
-    });
+            expect(ALA.MapUtils.simplifyToValidGeoJSON(geoJSON)).toBe(geoJSON);
+            expect(ALA.MapUtils.validateGeoJSON).not.toHaveBeenCalled();
+        });
 
-    it("returns the original result when validation never succeeds", function () {
-        var coordinates = [];
-        for (var i = 0; i < 500; i++) {
-            coordinates.push([i * 0.001, Math.sin(i * 0.01)]);
-        }
+        it("applies the default limit to the total coordinates in a collection", function () {
+            var geoJSON = {type: "FeatureCollection", features: [line(1000), line(1001)]};
 
-        var geoJSON = {
-            type: "Feature",
-            properties: {},
-            geometry: {type: "LineString", coordinates: coordinates}
-        };
+            var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON);
 
-        spyOn(ALA.MapUtils, "validateGeoJSON").and.returnValue(false);
+            expect(ALA.MapUtils.validateGeoJSON).toHaveBeenCalled();
+            expect(turf.coordAll(result).length).toBeLessThanOrEqual(2000);
+            expect(turf.coordAll(geoJSON).length).toBe(2001);
+        });
 
-        var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.01, 2, 2, 200);
+        it("stops only when a valid candidate reaches the requested limit", function () {
+            var geoJSON = line(500);
+            ALA.MapUtils.validateGeoJSON.and.returnValues(false, true);
 
-        expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(3);
-        expect(result).toBe(geoJSON);
+            var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.1, 4, 2, 20);
+
+            expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(2);
+            var rejected = ALA.MapUtils.validateGeoJSON.calls.argsFor(0)[0];
+            var accepted = ALA.MapUtils.validateGeoJSON.calls.argsFor(1)[0];
+            expect(turf.coordAll(rejected).length).toBeLessThanOrEqual(20);
+            expect(turf.coordAll(accepted).length).toBeLessThanOrEqual(20);
+            expect(result).toBe(accepted);
+            expect(accepted).toEqual(turf.simplify(geoJSON, {tolerance: 0.2, highQuality: true}));
+        });
+
+        it("continues after valid candidates that exceed the point limit", function () {
+            var geoJSON = line(500);
+
+            var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.0125, 3, 2, 20);
+
+            expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(3);
+            expect(turf.coordAll(ALA.MapUtils.validateGeoJSON.calls.argsFor(0)[0]).length).toBeGreaterThan(20);
+            expect(turf.coordAll(ALA.MapUtils.validateGeoJSON.calls.argsFor(1)[0]).length).toBeGreaterThan(20);
+            expect(turf.coordAll(result).length).toBeLessThanOrEqual(20);
+            expect(result).toBe(ALA.MapUtils.validateGeoJSON.calls.argsFor(2)[0]);
+        });
+
+        it("returns the smallest valid candidate when the attempt limit is reached", function () {
+            var geoJSON = line(500);
+            ALA.MapUtils.validateGeoJSON.and.returnValues(true, true, false);
+
+            var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.0125, 3, 2, 10);
+
+            expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(3);
+            var first = ALA.MapUtils.validateGeoJSON.calls.argsFor(0)[0];
+            var smallestValid = ALA.MapUtils.validateGeoJSON.calls.argsFor(1)[0];
+            var rejected = ALA.MapUtils.validateGeoJSON.calls.argsFor(2)[0];
+            expect(turf.coordAll(smallestValid).length).toBeLessThan(turf.coordAll(first).length);
+            expect(turf.coordAll(rejected).length).toBeLessThan(turf.coordAll(smallestValid).length);
+            expect(result).toBe(smallestValid);
+        });
+
+        it("uses the default tolerance, step size and attempt limit", function () {
+            var geoJSON = line(500);
+            var tolerance = 0.000001;
+
+            var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, undefined, undefined, undefined, 1);
+
+            expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(7);
+            for (var i = 0; i < 7; i++) {
+                var candidate = ALA.MapUtils.validateGeoJSON.calls.argsFor(i)[0];
+                expect(candidate).toEqual(turf.simplify(geoJSON, {tolerance: tolerance, highQuality: true}));
+                tolerance *= 5;
+            }
+            expect(result).toBe(ALA.MapUtils.validateGeoJSON.calls.argsFor(6)[0]);
+            expect(turf.coordAll(result).length).toBeGreaterThan(1);
+        });
+
+        it("returns the original when no attempt succeeds", function () {
+            var geoJSON = line(500);
+            ALA.MapUtils.validateGeoJSON.and.returnValue(false);
+
+            var result = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.0125, 2, 2, 10);
+
+            expect(ALA.MapUtils.validateGeoJSON.calls.count()).toBe(2);
+            expect(result).toBe(geoJSON);
+            expect(turf.coordAll(geoJSON).length).toBe(500);
+        });
+
+        it("rejects step sizes that cannot increase tolerance", function () {
+            var geoJSON = line(500);
+
+            expect(function () {
+                ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, 0.1, 3, 1, 20);
+            }).toThrowError("stepSize must be greater than one");
+            expect(ALA.MapUtils.validateGeoJSON).not.toHaveBeenCalled();
+        });
     });
 
     it("hides and shows layers using all supported layer APIs", function () {
