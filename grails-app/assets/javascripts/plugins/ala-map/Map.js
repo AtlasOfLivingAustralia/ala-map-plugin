@@ -255,6 +255,9 @@ ALA.Map = function (id, options) {
 
     var DEFAULT_SIMPLIFICATION_OPTIONS = {
         tolerance: 0.00001,
+        stepSize: 5,
+        maxAttempts: 7,
+        maxPoints: 2000,
         highQuality: true,
         mutate: true
     }
@@ -2650,7 +2653,7 @@ ALA.Map = function (id, options) {
                     if (options.simplifyImportedShapes) {
                         ALA.MapUtils.checkTurfAvailability();
                         var config = _.defaults(options.simplifyOptions || {}, DEFAULT_SIMPLIFICATION_OPTIONS);
-                        geoJSON = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, config.tolerance);
+                        geoJSON = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, config.tolerance, config.maxAttempts, config.stepSize, config.maxPoints);
                     }
 
                     if (options.flattenMultiGeometries) {
