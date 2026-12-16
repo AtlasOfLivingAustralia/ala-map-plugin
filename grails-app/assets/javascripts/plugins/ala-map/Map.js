@@ -3735,9 +3735,9 @@ ALA.MapUtils = {
         let pointCount = originalPointCount;
         while (attempts < maxAttempts && pointCount > maxPoints) {
             simplified = turf.simplify(geoJSON, {tolerance: tolerance, highQuality: true});
-            pointCount = turf.coordAll(simplified).length;
 
             if (ALA.MapUtils.validateGeoJSON(simplified)) {
+                pointCount = turf.coordAll(simplified).length;
                 lastValidAttempt = simplified;
                 finalTolerance = tolerance;
             }
