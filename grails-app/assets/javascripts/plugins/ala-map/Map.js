@@ -254,7 +254,10 @@ ALA.Map = function (id, options) {
     };
 
     var DEFAULT_SIMPLIFICATION_OPTIONS = {
-        tolerance: 0.001,
+        tolerance: 0.00001,
+        stepSize: 5,
+        maxAttempts: 7,
+        maxPoints: 2000,
         highQuality: true,
         mutate: true
     }
@@ -2647,10 +2650,15 @@ ALA.Map = function (id, options) {
                         geoJSON = await selectFeaturesFromGeoJSON(geoJSON);
                     }
 
+                    // repair if shape is invalid
+                    if (!ALA.MapUtils.validateGeoJSON(geoJSON)) {
+                        geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
+                    }
+
                     if (options.simplifyImportedShapes) {
                         ALA.MapUtils.checkTurfAvailability();
                         var config = _.defaults(options.simplifyOptions || {}, DEFAULT_SIMPLIFICATION_OPTIONS);
-                        geoJSON = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, config.tolerance);
+                        geoJSON = ALA.MapUtils.simplifyToValidGeoJSON(geoJSON, config.tolerance, config.maxAttempts, config.stepSize, config.maxPoints);
                     }
 
                     if (options.flattenMultiGeometries) {
@@ -2658,7 +2666,6 @@ ALA.Map = function (id, options) {
                         geoJSON = turf.flatten(geoJSON);
                     }
 
-                    geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
                     if (!geoJSON) {
                         console.error("[ALA-Map] Invalid GeoJSON provided, and unable to repair it.");
                         alert("Invalid Geometry shape provided, and unable to repair it. Please check the data and try again.");
@@ -3711,29 +3718,41 @@ ALA.MapUtils = {
      * @param geoJSON
      * @param tolerance default 0.0001
      * @param maxAttempts default 7
-     * @param stepSize default 2
-     * @param maxPoints default 200
+     * @param stepSize default 5 - must be greater than one
+     * @param maxPoints default 2000
      * @returns {*}
      */
     simplifyToValidGeoJSON: function (geoJSON, tolerance, maxAttempts, stepSize, maxPoints) {
         ALA.MapUtils.checkTurfAvailability()
         var attempts = 0,
             simplified = geoJSON;
-        tolerance = tolerance || 0.0001;
-        stepSize = stepSize || 2;
+
+        tolerance = tolerance || 0.000001;
+        stepSize = stepSize || 5;
+        if (stepSize <= 1)
+            throw new Error("stepSize must be greater than one");
         maxAttempts = maxAttempts || 7;
-        maxPoints = maxPoints || 200;
-        if (turf.coordAll(geoJSON).length <= maxPoints)
+        maxPoints = maxPoints || 2000;
+        let originalPointCount = turf.coordAll(geoJSON).length;
+        if (originalPointCount <= maxPoints)
             return geoJSON;
 
-        while (attempts <= maxAttempts) {
+        let lastValidAttempt = geoJSON;
+        let finalTolerance = tolerance;
+        let pointCount = originalPointCount;
+        while (attempts < maxAttempts && pointCount > maxPoints) {
             simplified = turf.simplify(geoJSON, {tolerance: tolerance, highQuality: true});
-            if (ALA.MapUtils.validateGeoJSON(simplified))
-                 return simplified;
-            tolerance = tolerance / stepSize;
+
+            if (ALA.MapUtils.validateGeoJSON(simplified)) {
+                pointCount = turf.coordAll(simplified).length;
+                lastValidAttempt = simplified;
+                finalTolerance = tolerance;
+            }
+            tolerance = tolerance * stepSize;
             attempts++;
         }
+        console.log("Simplified shape from "+originalPointCount+" points to "+pointCount+" points, tolerance used:", finalTolerance);
 
-        return geoJSON;
+        return lastValidAttempt;
     }
 };
