@@ -2650,6 +2650,11 @@ ALA.Map = function (id, options) {
                         geoJSON = await selectFeaturesFromGeoJSON(geoJSON);
                     }
 
+                    // repair if shape is invalid
+                    if (!ALA.MapUtils.validateGeoJSON(geoJSON)) {
+                        geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
+                    }
+
                     if (options.simplifyImportedShapes) {
                         ALA.MapUtils.checkTurfAvailability();
                         var config = _.defaults(options.simplifyOptions || {}, DEFAULT_SIMPLIFICATION_OPTIONS);
@@ -2661,7 +2666,6 @@ ALA.Map = function (id, options) {
                         geoJSON = turf.flatten(geoJSON);
                     }
 
-                    geoJSON = ALA.MapUtils.repairGeoJSON(geoJSON);
                     if (!geoJSON) {
                         console.error("[ALA-Map] Invalid GeoJSON provided, and unable to repair it.");
                         alert("Invalid Geometry shape provided, and unable to repair it. Please check the data and try again.");
