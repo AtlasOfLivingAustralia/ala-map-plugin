@@ -686,6 +686,19 @@ ALA.Map = function (id, options) {
         };
         var cluster = L.markerClusterGroup(groupOptions);
 
+        // Prevent the cluster icon from intercepting clicks on spiderfied circle markers.
+        cluster.on('spiderfied', function (e) {
+            if (e.cluster && e.cluster._icon) {
+                e.cluster._icon.style.pointerEvents = 'none';
+            }
+        });
+
+        cluster.on('unspiderfied', function (e) {
+            if (e.cluster && e.cluster._icon) {
+                e.cluster._icon.style.pointerEvents = '';
+            }
+        });
+
         _.defaults(pointOptions, DEFAULT_POINT_MARKER_OPTIONS);
 
         var layers = [];
